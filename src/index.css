@@ -534,3 +534,14 @@ select.prio-select.none{background:var(--brand-soft);color:var(--brand);padding-
 .bank-box div:first-child{border-top:0}
 .bank-box dt{color:var(--ink-3)}
 .bank-box dd{margin:0;font-weight:600;text-align:right}
+
+/* Suggestions above the description of the complaint form */
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);font:500 13px/1.3 inherit;cursor:pointer;text-align:left;transition:border-color .15s,background .15s}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip:hover{border-color:var(--brand)}
+.chip:focus-visible,.chip-more:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.chip.on{background:var(--brand-soft);border-color:var(--brand);color:var(--brand);cursor:default}
+.chip svg{width:14px;height:14px;flex:none}
+.chip-more{align-self:center;background:none;border:0;padding:4px 6px;color:var(--brand);font:600 13px inherit;text-decoration:underline;cursor:pointer;border-radius:6px}
+.chip-note{margin:0 0 10px;color:var(--ink-3);font-size:13px}

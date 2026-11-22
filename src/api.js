@@ -168,6 +168,7 @@ export async function setStatus(role, id, status) {
 }
 
 export const listCategories = () => request('/api/student/categories');
+export const listSuggestions = (categoryId) => request(`/api/student/categories/${categoryId}/suggestions`);
 
 /* ---------- Sprint 2 : rejet, résolution avec images, avis de l'étudiant, rapports ---------- */
 export async function rejectComplaint(id, reason) {

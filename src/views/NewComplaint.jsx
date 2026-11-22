@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { listCategories } from '../api.js';
+import { useEffect, useRef, useState } from 'react';
+import { listCategories, listSuggestions } from '../api.js';
 import FilePicker from '../components/FilePicker.jsx';
 import Icon from '../components/Icon.jsx';
 import { MAX_FILES } from '../utils.js';
@@ -25,6 +25,49 @@ export function ComplaintSuccess({ complaint: c, onView, onAgain }) {
   );
 }
 
+const FIRST_CHIPS = 6;
+
+// Common issues of the chosen category: clickable chips that fill the description without overwriting what was typed.
+function Suggestions({ category, desc, onPick }) {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [all, setAll] = useState(false);
+
+  useEffect(() => {
+    setAll(false);
+    setItems([]);
+    if (!category) return undefined;
+    let live = true;
+    setLoading(true);
+    listSuggestions(category)
+      .then((r) => live && setItems(Array.isArray(r) ? r : []))
+      .catch(() => live && setItems([]))
+      .finally(() => live && setLoading(false));
+    return () => { live = false; };
+  }, [category]);
+
+  if (!category) return <p className="chip-note">Select a department to see common issues.</p>;
+  if (loading) return <p className="chip-note">Loading suggestions…</p>;
+  if (items.length === 0) return <p className="chip-note">No suggestions yet for this department. Describe your issue below.</p>;
+
+  const shown = all ? items : items.slice(0, FIRST_CHIPS);
+  return (
+    <div className="chips" role="group" aria-label="Common issues">
+      {shown.map((t) => {
+        const used = desc.includes(t);
+        return (
+          <button key={t} type="button" className={`chip${used ? ' on' : ''}`} aria-pressed={used} onClick={() => !used && onPick(t)}>
+            {used && <Icon name="check" />}<span>{t}</span>
+          </button>
+        );
+      })}
+      {!all && items.length > FIRST_CHIPS && (
+        <button type="button" className="chip-more" onClick={() => setAll(true)}>Show more</button>
+      )}
+    </div>
+  );
+}
+
 export default function NewComplaint({ onSubmit }) {
   const [categories, setCategories] = useState(null);
   const [catErr, setCatErr] = useState('');
@@ -34,10 +77,22 @@ export default function NewComplaint({ onSubmit }) {
   const [files, setFiles] = useState([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const descRef = useRef(null);
 
   useEffect(() => {
     listCategories().then(setCategories).catch((e) => setCatErr(e.message));
   }, []);
+
+  const pick = (text) => {
+    const next = desc.trim() ? `${desc.replace(/\s+$/, '')}\n${text}` : text;
+    setDesc(next);
+    setTimeout(() => {
+      const ta = descRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(next.length, next.length);
+    }, 0);
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -66,8 +121,9 @@ export default function NewComplaint({ onSubmit }) {
         </label>
         <label className="field"><span className="l">Title</span>
           <input className="input" placeholder="e.g. Broken projector in Room B204" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-        <label className="field"><span className="l">What happened?</span>
-          <textarea className="input" placeholder="Describe the problem, when it started and how it affects you." value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
+        <div className="field"><span className="l" id="desc-label">What happened?</span>
+          <Suggestions category={category} desc={desc} onPick={pick} />
+          <textarea ref={descRef} className="input" aria-labelledby="desc-label" placeholder="Describe the problem, when it started and how it affects you." value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
         <div className="field"><span className="l">Photo <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}>(optional)</span></span>
           <FilePicker capacity={MAX_FILES} onChange={setFiles} disabled={busy} />
         </div>
