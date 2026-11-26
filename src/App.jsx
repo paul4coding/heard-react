@@ -3,10 +3,12 @@ import AuthPage from './components/AuthPage.jsx';
 import AppShell from './components/AppShell.jsx';
 import Drawer from './components/Drawer.jsx';
 import Landing from './components/Landing.jsx';
+import LegalPage from './components/Legal.jsx';
 import Toast from './components/Toast.jsx';
 import LiabilityDrawer from './components/LiabilityDrawer.jsx';
 import Notifications from './components/Notifications.jsx';
 import Emails from './views/Emails.jsx';
+import Finance from './views/Finance.jsx';
 import Invoices from './views/Invoices.jsx';
 import Responsibility from './views/Responsibility.jsx';
 import ComplaintList from './views/ComplaintList.jsx';
@@ -35,10 +37,26 @@ export default function App() {
   const [theme, setTheme] = useState(null);
   const [toast, setToast] = useState(null);
   const [screen, setScreen] = useState('landing');
+  const legalFromHash = () => { const m = window.location.hash.match(/^#\/(privacy|terms)$/); return m ? m[1] : null; };
+  const [legal, setLegal] = useState(legalFromHash);
+  useEffect(() => {
+    const onHash = () => { setLegal(legalFromHash()); if (legalFromHash()) window.scrollTo(0, 0); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  // "Back" always returns to the page the visitor was on (home or the app), whatever legal pages were read in between
+  const closeLegal = () => {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    setLegal(null);
+  };
   const toastTimer = useRef(null);
   const [liabilityId, setLiabilityId] = useState(null); // dossier d'enquête ouvert (étudiant désigné)
   const [pending, setPending] = useState(0); // enquêtes qui attendent une action de l'étudiant (ou de l'administrateur : factures)
-  const deepLink = useRef(new URLSearchParams(window.location.search).get('liability')); // lien reçu par email
+  const deepLink = useRef((() => { // link received by email: ?liability=<id> (investigation file) or ?complaint=<id>, with a signed token t
+    const q = new URLSearchParams(window.location.search);
+    const kind = q.get('liability') ? 'liability' : q.get('complaint') ? 'complaint' : null;
+    return kind ? { kind, id: Number(q.get(kind)), t: q.get('t') } : null;
+  })());
 
   const role = user?.role;
   const dark = theme ? theme === 'dark' : systemDark();
@@ -132,15 +150,31 @@ export default function App() {
       .finally(() => setBooting(false));
   }, [loadOverview, loadStatic, loadPending]);
 
-  // Lien reçu par email : ouvre directement le dossier de l'étudiant connecté
+  // Link received by email: once signed in, open the file. A signed token (when present) must be valid, not expired and sent
+  // to this very account; the server still checks the rights on every request, and nothing is paid by opening a link.
   useEffect(() => {
-    if (user?.role === 'student' && deepLink.current) {
-      const id = Number(deepLink.current);
-      deepLink.current = null;
-      window.history.replaceState(null, '', window.location.pathname);
-      if (id) { setView('responsibility'); setLiabilityId(id); }
-    }
-  }, [user]);
+    const link = deepLink.current;
+    if (!user || !link) return;
+    deepLink.current = null;
+    window.history.replaceState(null, '', window.location.pathname);
+    (async () => {
+      if (link.t) {
+        try {
+          const info = await api.checkLink(link.t);
+          if (info.user_id !== user.id) return notify('This link was sent to another account. Sign in with the address that received the email.', true);
+          if (info.kind !== link.kind || info.id !== link.id) return notify('This link is not valid.', true);
+        } catch (e) {
+          return notify(e.status === 410 ? 'This link has expired. Open the notification from your account instead.' : 'This link is not valid.', true);
+        }
+      }
+      if (!link.id) return undefined;
+      if (link.kind === 'liability') {
+        if (user.role === 'student') { setView('responsibility'); setLiabilityId(link.id); }
+        return undefined;
+      }
+      return openComplaintById(link.id);
+    })();
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const login = async (email, password) => {
     try {
@@ -293,6 +327,15 @@ export default function App() {
 
   const toggleTheme = () => setTheme(dark ? 'light' : 'dark');
 
+  if (legal) {
+    return (
+      <>
+        <LegalPage page={legal} dark={dark} onTheme={toggleTheme} onBack={closeLegal} />
+        <Toast toast={toast} />
+      </>
+    );
+  }
+
   if (!user) {
     return (
       <>
@@ -331,6 +374,9 @@ export default function App() {
       break;
     case 'admin.invoices':
       content = <Invoices refreshKey={refreshKey} onOpen={openComplaintById} onError={fail} />;
+      break;
+    case 'admin.finance':
+      content = <Finance key="finance" onError={fail} />;
       break;
     case 'admin.emails':
       content = <Emails key="emails" onError={fail} />;

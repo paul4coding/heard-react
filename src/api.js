@@ -361,3 +361,20 @@ export async function fetchLiabilityEvidenceUrl(id, evidenceId) {
 export const listNotifications = (role) => request(`${prefix(role)}/notifications?limit=30`);
 export const markNotificationRead = (role, id) => request(`${prefix(role)}/notifications/${id}/read`, { method: 'PATCH' });
 export const listOutbox = () => request('/api/admin/outbox?limit=100');
+// Secure link written in an email: which file it opens and for which account (no sign-in needed)
+export const checkLink = (t) => request(`/auth/link?t=${encodeURIComponent(t)}`);
+export const getSmtpStatus = () => request('/api/admin/outbox/status');
+export const sendTestEmail = (toEmail) => request('/api/admin/outbox/test', { method: 'POST', json: { to_email: toEmail } });
+export const retryEmail = (id) => request(`/api/admin/outbox/${id}/retry`, { method: 'POST' });
+
+// Public: progress of a complaint from its reference, without signing in
+export const trackComplaint = (reference) => request(`/public/track/${encodeURIComponent(reference.trim())}`);
+
+// Administrator: money collected / unpaid / waiting for validation
+export function getFinance({ granularity = 'month', dateFrom, dateTo, categoryId } = {}) {
+  const p = new URLSearchParams({ granularity });
+  if (dateFrom) p.set('date_from', dateFrom);
+  if (dateTo) p.set('date_to', dateTo);
+  if (categoryId) p.set('category_id', categoryId);
+  return request(`/api/admin/finance?${p}`);
+}

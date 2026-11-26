@@ -1,4 +1,6 @@
 import Icon from './Icon.jsx';
+import { AppFooter } from './Footer.jsx';
+import { XidianLogo } from './Xidian.jsx';
 import Logo from './Logo.jsx';
 import { NAV, TITLES, ROLE_LABEL } from '../data.js';
 import { initials } from '../utils.js';
@@ -19,6 +21,7 @@ export default function AppShell({ role, user, view, dark, badges = {}, bell = n
           ))}
         </nav>
         <div className="spacer" />
+        <XidianLogo size={46} label className="xd-side" />
         <div className="me">
           <div className="avatar">{initials(user.name)}</div>
           <div><div className="n">{user.name}</div><div className="r">{ROLE_LABEL[role]}</div></div>
@@ -36,6 +39,7 @@ export default function AppShell({ role, user, view, dark, badges = {}, bell = n
           </div>
         </header>
         <div>{children}</div>
+        <AppFooter />
       </main>
     </div>
   );

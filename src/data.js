@@ -16,7 +16,7 @@ export const ROLE_LABEL = { student: 'Student', coordinator: 'Coordinator', admi
 
 export const NAV = {
   student: [['overview', 'Overview', 'home'], ['mine', 'My complaints', 'list'], ['new', 'Lodge a complaint', 'plus'], ['responsibility', 'Investigations', 'shield']],
-  admin: [['overview', 'Overview', 'chart'], ['all', 'All complaints', 'list'], ['categories', 'Categories', 'list'], ['reports', 'Reports', 'chart'], ['invoices', 'Invoices', 'shield'], ['emails', 'Emails', 'mail'], ['users', 'Users', 'users']],
+  admin: [['overview', 'Overview', 'chart'], ['all', 'All complaints', 'list'], ['categories', 'Categories', 'list'], ['reports', 'Reports', 'chart'], ['invoices', 'Invoices', 'shield'], ['finance', 'Finance', 'chart'], ['emails', 'Emails', 'mail'], ['users', 'Users', 'users']],
   coordinator: [['overview', 'Overview', 'home'], ['queue', 'Assigned to me', 'list'], ['reports', 'Reports', 'chart']],
 };
 
@@ -33,7 +33,8 @@ export const TITLES = {
     categories: ['Categories', 'Which coordinator handles which category.'],
     reports: ['Reports', 'Figures about every complaint, by status and by category.'],
     invoices: ['Invoices', 'Validate the invoices proposed by coordinators and close the cases that are paid.'],
-    emails: ['Emails', 'Messages the app wrote to students (no real sending in this version).'],
+    finance: ['Finance', 'Money collected, still unpaid and waiting for validation, over time and by category.'],
+    emails: ['Emails', 'Messages the app sends to students, and whether each one went out.'],
     users: ['Users', 'Create, edit and deactivate student, coordinator and administrator accounts.'],
   },
   coordinator: {

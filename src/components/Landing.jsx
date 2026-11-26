@@ -1,6 +1,9 @@
 import Icon from './Icon.jsx';
 import Logo from './Logo.jsx';
 import { Tracker } from './Status.jsx';
+import SiteFooter from './Footer.jsx';
+import TrackBox from './TrackBox.jsx';
+import { PartnerLockup, XidianLogo } from './Xidian.jsx';
 
 const FEATURES = [
   ['bubble', 'One place for everything', 'Classroom, facilities, sanitation and admin issues all go through the same simple form.'],
@@ -20,8 +23,9 @@ export default function Landing({ onSignIn, dark, onTheme }) {
   return (
     <div className="landing">
       <header className="l-nav">
-        <Logo />
+        <PartnerLockup><Logo /></PartnerLockup>
         <nav className="l-nav-links" aria-label="Sections">
+          <a href="#track">Track a complaint</a>
           <a href="#features">Features</a>
           <a href="#how">How it works</a>
         </nav>
@@ -41,7 +45,9 @@ export default function Landing({ onSignIn, dark, onTheme }) {
           <div className="l-cta">
             <button className="btn primary lg" onClick={onSignIn}>Lodge a complaint</button>
             <button className="btn lg" onClick={onSignIn}>Sign in</button>
+            <a className="btn lg" href="#track">Track a complaint</a>
           </div>
+          <XidianLogo size={64} label className="xd-hero" />
         </div>
         <div className="panel l-card" aria-hidden="true">
           <div className="hd"><span>CMP-2026-0048</span><span className="pill s2">In progress</span></div>
@@ -59,6 +65,8 @@ export default function Landing({ onSignIn, dark, onTheme }) {
           <div className="stat"><b>24/7</b><span>Follow progress online</span></div>
         </div>
       </section>
+
+      <TrackBox />
 
       <section id="features" className="l-section">
         <h2>Built so nothing gets lost</h2>
@@ -89,7 +97,7 @@ export default function Landing({ onSignIn, dark, onTheme }) {
         </div>
       </section>
 
-      <footer className="l-foot"><Logo /><span>Student complaint management</span></footer>
+      <SiteFooter onSignIn={onSignIn} />
     </div>
   );
 }

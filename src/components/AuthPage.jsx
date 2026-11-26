@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import Icon from './Icon.jsx';
 import Logo from './Logo.jsx';
+import { LegalLinks } from './Footer.jsx';
+import { XidianLogo } from './Xidian.jsx';
 import { Tracker } from './Status.jsx';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -71,6 +73,8 @@ export default function AuthPage({ onLogin, onBack }) {
             <button className="btn primary lg block" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
           </form>
           <p className="hint"><Icon name="info" /><span>Accounts are created by an administrator. Ask yours if you do not have one yet.</span></p>
+          <p className="auth-legal">By signing in you accept the <a href="#/terms">terms of use</a> and the <a href="#/privacy">privacy policy</a>.</p>
+          <XidianLogo size={60} label className="xd-auth" />
         </div>
       </section>
     </main>

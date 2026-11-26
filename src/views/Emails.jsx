@@ -1,31 +1,108 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import * as api from '../api.js';
 
-// Administrateur : les emails écrits par l'application. Cette version n'envoie rien pour de vrai (pas de SMTP).
+const STATUS = {
+  SENT: ['Sent', 'ok'], QUEUED: ['Waiting to be sent', 'info'], FAILED: ['Failed', 'bad'], SKIPPED: ['Not sent (old)', 'none'],
+};
+
+// Administrator: the emails the app writes, whether each one went out, and a test button for the mail settings.
 export default function Emails({ onError }) {
   const [rows, setRows] = useState(null);
+  const [smtp, setSmtp] = useState(null);
+  const [to, setTo] = useState('');
+  const [busy, setBusy] = useState('');
+  const [note, setNote] = useState(null);
 
-  useEffect(() => {
-    api.listOutbox().then(setRows).catch((e) => { onError(e); setRows([]); });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const load = useCallback(async () => {
+    try {
+      const [list, st] = await Promise.all([api.listOutbox(), api.getSmtpStatus()]);
+      setRows(list);
+      setSmtp(st);
+    } catch (e) {
+      onError(e);
+      setRows([]);
+    }
+  }, [onError]);
 
-  if (!rows) return <div className="panel empty"><b>Loading…</b></div>;
-  if (!rows.length) return <div className="panel empty"><b>No email yet.</b>Emails appear here when a student is named in an investigation.</div>;
+  useEffect(() => { load(); }, [load]);
+
+  const test = async (e) => {
+    e.preventDefault();
+    setBusy('test');
+    setNote(null);
+    try {
+      const m = await api.sendTestEmail(to.trim());
+      setNote(m.status === 'SENT' ? { ok: true, text: `Test email sent to ${m.to_email}. Check the inbox (and the spam folder).` }
+        : { ok: false, text: `The test email failed: ${m.last_error}` });
+      load();
+    } catch (err) {
+      setNote({ ok: false, text: err.message });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const retry = async (id) => {
+    setBusy(`retry${id}`);
+    try {
+      await api.retryEmail(id);
+      await load();
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  if (!rows || !smtp) return <div className="panel empty"><b>Loading…</b></div>;
   return (
     <>
-      <p className="hint" style={{ marginTop: 0 }}>These are the emails the app wrote. In this version they are stored, not sent. A real mail server can send the same messages later.</p>
-      <div className="panel pad">
-        <ul className="mails">
-          {rows.map((m) => (
-            <li key={m.id}>
-              <details>
-                <summary><b>{m.subject}</b><span>To {m.to_email} · {api.fmtWhen(m.created_at)}</span></summary>
-                <pre>{m.body}</pre>
-              </details>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <section className="panel pad mail-status">
+        <div>
+          <h3 style={{ margin: 0 }}>{smtp.ready ? 'Real sending is on' : 'Real sending is off'}</h3>
+          <p className="muted" style={{ margin: '4px 0 0' }}>
+            {smtp.ready
+              ? <>Emails leave through <b>{smtp.host}</b> as <b>{smtp.user}</b>.{smtp.redirect_to && <> Demo mode: every email goes to <b>{smtp.redirect_to}</b>.</>}</>
+              : 'Emails are only stored below. Add the SMTP settings to the .env file of the API and restart it to send them for real.'}
+          </p>
+        </div>
+        <form className="mail-test" onSubmit={test}>
+          <label className="field"><span className="l">Send a test email to</span>
+            <input className="input" type="email" required placeholder="you@gmail.com" value={to} onChange={(e) => setTo(e.target.value)} disabled={!smtp.ready} /></label>
+          <button className="btn primary" disabled={!smtp.ready || busy === 'test' || !to}>{busy === 'test' ? 'Sending…' : 'Send test'}</button>
+        </form>
+        {note && <p className={note.ok ? 'note-ok-inline' : 'error'} role="status" style={{ flexBasis: '100%', margin: 0 }}>{note.text}</p>}
+      </section>
+
+      {!rows.length ? (
+        <div className="panel empty"><b>No email yet.</b>Emails appear here when a complaint changes status or a student is named in an investigation.</div>
+      ) : (
+        <div className="panel pad">
+          <ul className="mails">
+            {rows.map((m) => {
+              const [label, tone] = STATUS[m.status] || [m.status, 'none'];
+              return (
+                <li key={m.id}>
+                  <details>
+                    <summary>
+                      <b>{m.subject}</b>
+                      <span>To {m.to_email} · {api.fmtWhen(m.created_at)} <em className={`mail-pill ${tone}`}>{label}</em></span>
+                    </summary>
+                    <pre>{m.body}</pre>
+                    {m.status === 'FAILED' && (
+                      <p className="error" style={{ margin: '8px 0' }}>
+                        {m.last_error} ({m.attempts} attempt{m.attempts > 1 ? 's' : ''}){' '}
+                        <button className="btn" disabled={busy === `retry${m.id}`} onClick={() => retry(m.id)}>{busy === `retry${m.id}` ? 'Retrying…' : 'Retry'}</button>
+                      </p>
+                    )}
+                    {m.sent_at && <p className="muted" style={{ margin: '8px 0 0' }}>Sent {api.fmtWhen(m.sent_at)}</p>}
+                  </details>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </>
   );
 }
