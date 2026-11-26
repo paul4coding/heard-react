@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Icon from './Icon.jsx';
 import Logo from './Logo.jsx';
 import { METHOD_LABEL } from './PayPanel.jsx';
+import { XidianLogo } from './Xidian.jsx';
 import * as api from '../api.js';
 
 // Reçu d'une facture payée. `load` renvoie les données ; le bouton ouvre l'impression (ou « enregistrer en PDF »).
@@ -41,7 +42,10 @@ export default function Receipt({ load, onClose, onError }) {
       <div className="receipt-sheet" onClick={(e) => e.stopPropagation()}>
         {!r ? <p>Loading…</p> : (
           <>
-            <div className="receipt-head"><Logo /><span className="receipt-tag">RECEIPT</span></div>
+            <div className="receipt-head">
+              <div className="receipt-brand"><Logo /><i className="receipt-sep" aria-hidden="true" /><XidianLogo size={52} /></div>
+              <span className="receipt-tag">RECEIPT</span>
+            </div>
             <p className="receipt-amount-label">Amount paid</p>
             <p className="receipt-amount">{r.amount}</p>
             <dl className="receipt-rows">

@@ -10,7 +10,7 @@ import * as api from '../api.js';
 
 // Tiroir de l'étudiant désigné : il voit la preuve, répond (texte + pièces), puis paie après confirmation.
 // Il ne voit jamais qui a déposé la plainte, ni sa description, ni les notes internes.
-export default function LiabilityDrawer({ id, onClose, onChanged, onNotify, onError }) {
+export default function LiabilityDrawer({ id, liveKey, onClose, onChanged, onNotify, onError }) {
   const [d, setD] = useState(null);
   const [text, setText] = useState('');
   const [files, setFiles] = useState([]);
@@ -30,6 +30,13 @@ export default function LiabilityDrawer({ id, onClose, onChanged, onNotify, onEr
     if (ref.current) ref.current.scrollTop = 0;
     return () => { alive = false; };
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Live update: reload the file quietly when something changed (what the student is typing is kept)
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (id != null) api.getMyLiability(id).then((r) => setD((cur) => (cur ? r : cur))).catch(() => {});
+  }, [liveKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return undefined;

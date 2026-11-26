@@ -31,7 +31,7 @@ export const TITLES = {
     overview: ['Overview', 'See what needs a decision today.'],
     all: ['All complaints', 'Assign, resolve and update every complaint on campus.'],
     categories: ['Categories', 'Which coordinator handles which category.'],
-    reports: ['Reports', 'Figures about every complaint, by status and by category.'],
+    reports: ['Reports', 'Complaints lodged and resolved over time, by stage and by category, compared with the previous period.'],
     invoices: ['Invoices', 'Validate the invoices proposed by coordinators and close the cases that are paid.'],
     finance: ['Finance', 'Money collected, still unpaid and waiting for validation, over time and by category.'],
     emails: ['Emails', 'Messages the app sends to students, and whether each one went out.'],
@@ -40,7 +40,7 @@ export const TITLES = {
   coordinator: {
     overview: ['Overview', 'Your queue and what needs an update.'],
     queue: ['Assigned to me', 'Complaints sent to you by category or by an administrator.'],
-    reports: ['Reports', 'Figures about the complaints of your department.'],
+    reports: ['Reports', 'Complaints of your department over time, compared with the previous period.'],
   },
 };
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import EvidenceGrid from './Evidence.jsx';
 import FilePicker from './FilePicker.jsx';
 import Receipt from './Receipt.jsx';
@@ -278,7 +278,7 @@ function Timeline({ events }) {
 }
 
 /* ---------- Panneau principal (dans le tiroir de la plainte) ---------- */
-export default function Investigation({ role, complaint: c, onNotify, onError }) {
+export default function Investigation({ role, complaint: c, liveKey, onNotify, onError }) {
   const [data, setData] = useState(undefined); // undefined = chargement, null = pas d'enquête
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
@@ -293,6 +293,13 @@ export default function Investigation({ role, complaint: c, onNotify, onError })
   }, [role, c.id, onError]);
 
   useEffect(() => { setData(undefined); setErr(''); load(); }, [load]);
+
+  // Live update: reload quietly when something changed elsewhere (keeps what is on screen if it fails)
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    api.getInvestigation(role, c.id).then(setData).catch(() => {});
+  }, [liveKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (key, fn, ok) => {
     setBusy(key.replace(/\d+$/, ''));

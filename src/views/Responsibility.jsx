@@ -1,17 +1,27 @@
 import { useEffect, useState } from 'react';
 import { Tone } from '../components/Investigation.jsx';
+import Pager from '../components/Pager.jsx';
 import { DESIGNATION_STATUS } from '../data.js';
 import * as api from '../api.js';
+
+const PAGE_SIZE = 20;
 
 // Écran de l'étudiant : les enquêtes où il est désigné.
 export default function Responsibility({ refreshKey, onOpen, onError }) {
   const [rows, setRows] = useState(null);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    api.listMyLiabilities().then((r) => alive && setRows(r)).catch((e) => { if (alive) { onError(e); setRows([]); } });
+    api.listMyLiabilities({ skip: page * PAGE_SIZE, limit: PAGE_SIZE }).then(({ items, total: t }) => {
+      if (!alive) return;
+      if (items.length === 0 && page > 0) { setPage(page - 1); return; }
+      setRows(items);
+      setTotal(t);
+    }).catch((e) => { if (alive) { onError(e); setRows([]); } });
     return () => { alive = false; };
-  }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [refreshKey, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!rows) return <div className="panel empty"><b>Loading…</b></div>;
   if (!rows.length) {
@@ -24,7 +34,7 @@ export default function Responsibility({ refreshKey, onOpen, onError }) {
   }
   return (
     <>
-      <p className="hint" style={{ marginTop: 0 }}>You are named in {rows.length === 1 ? 'one investigation' : `${rows.length} investigations`}. Being named is not a decision: read the evidence and answer.</p>
+      <p className="hint" style={{ marginTop: 0 }}>You are named in {total === 1 ? 'one investigation' : `${total} investigations`}. Being named is not a decision: read the evidence and answer.</p>
       <div className="panel pad">
         <div className="qlist">
           {rows.map((r) => (
@@ -37,6 +47,7 @@ export default function Responsibility({ refreshKey, onOpen, onError }) {
           ))}
         </div>
       </div>
+      <Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} />
     </>
   );
 }

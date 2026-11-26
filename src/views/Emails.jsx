@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import Pager from '../components/Pager.jsx';
 import * as api from '../api.js';
+
+const PAGE_SIZE = 20;
 
 const STATUS = {
   SENT: ['Sent', 'ok'], QUEUED: ['Waiting to be sent', 'info'], FAILED: ['Failed', 'bad'], SKIPPED: ['Not sent (old)', 'none'],
@@ -8,6 +11,8 @@ const STATUS = {
 // Administrator: the emails the app writes, whether each one went out, and a test button for the mail settings.
 export default function Emails({ onError }) {
   const [rows, setRows] = useState(null);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
   const [smtp, setSmtp] = useState(null);
   const [to, setTo] = useState('');
   const [busy, setBusy] = useState('');
@@ -15,14 +20,16 @@ export default function Emails({ onError }) {
 
   const load = useCallback(async () => {
     try {
-      const [list, st] = await Promise.all([api.listOutbox(), api.getSmtpStatus()]);
-      setRows(list);
+      const [list, st] = await Promise.all([api.listOutbox({ skip: page * PAGE_SIZE, limit: PAGE_SIZE }), api.getSmtpStatus()]);
+      if (list.items.length === 0 && page > 0) { setPage(page - 1); return; }
+      setRows(list.items);
+      setTotal(list.total);
       setSmtp(st);
     } catch (e) {
       onError(e);
       setRows([]);
     }
-  }, [onError]);
+  }, [onError, page]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -101,6 +108,7 @@ export default function Emails({ onError }) {
               );
             })}
           </ul>
+          <Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} />
         </div>
       )}
     </>

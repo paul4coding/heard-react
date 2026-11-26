@@ -1,129 +1,76 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { fmtWhen, getFinance } from '../api.js';
+import { useCallback, useEffect, useState } from 'react';
+import { fmtWhen, getFinance, remindPayment } from '../api.js';
+import { Delta, DonutChart, Kpi, compact, niceMax, nf } from '../components/charts.jsx';
 
-const nf = new Intl.NumberFormat('en-US');
 const METHOD = { ALIPAY: 'Alipay', WECHAT: 'WeChat Pay', BANK: 'Bank transfer', OTHER: 'Other' };
-const PALETTE = ['#3340F5', '#0B9F6E', '#E0A21A', '#E0446A', '#18A0D8', '#8A5CF6', '#8A8FB0'];
+const DAY = 24 * 3600 * 1000;
 
-// Number that counts up to its target (timer based, so it also finishes in a background tab).
-function useCountUp(target, ms = 900) {
-  const [value, setValue] = useState(0);
-  const from = useRef(0);
-  useEffect(() => {
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduce || target == null) { setValue(target ?? 0); from.current = target ?? 0; return undefined; }
-    const start = performance.now();
-    const a = from.current;
-    const id = setInterval(() => {
-      const t = Math.min(1, (performance.now() - start) / ms);
-      const e = 1 - (1 - t) ** 3;
-      setValue(Math.round(a + (target - a) * e));
-      if (t >= 1) { clearInterval(id); from.current = target; }
-    }, 30);
-    return () => { clearInterval(id); from.current = target; };
-  }, [target, ms]);
-  return value;
-}
-
-function Kpi({ label, value, suffix = '', tone, hint }) {
-  const shown = useCountUp(value);
-  return (
-    <div className={`kpi ${tone}`}>
-      <span className="kpi-l">{label}</span>
-      <b className="kpi-v">{value == null ? '—' : `${nf.format(shown)}${suffix}`}</b>
-      <span className="kpi-h">{hint}</span>
-    </div>
-  );
-}
-
-function niceMax(v) {
-  if (v <= 0) return 100;
-  const p = 10 ** Math.floor(Math.log10(v));
-  const n = v / p;
-  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
-}
-
-// Stacked bars: collected (bottom) + unpaid (top), one column per week or month. Bars grow when the data changes.
-function BarChart({ series, animKey }) {
+// Stacked bars (collected + unpaid) and, over them, the running total of what was collected (right-hand scale).
+// Click a bar to zoom into that month or week. Everything draws itself when the data changes.
+function BarChart({ series, animKey, onZoom }) {
   const [tip, setTip] = useState(null);
-  const W = 720, H = 280, L = 54, R = 10, T = 14, B = 40;
+  const W = 760, H = 300, L = 54, R = 50, T = 16, B = 40;
   const iw = W - L - R, ih = H - T - B;
   const max = niceMax(Math.max(...series.map((s) => s.collected + s.unpaid), 0));
+  const cumulative = series.reduce((acc, s) => [...acc, (acc[acc.length - 1] || 0) + s.collected], []);
+  const cumMax = niceMax(cumulative[cumulative.length - 1] || 0);
   const band = iw / Math.max(series.length, 1);
-  const bw = Math.min(46, band * 0.58);
+  const bw = Math.min(46, band * 0.56);
   const y = (v) => T + ih - (v / max) * ih;
+  const yc = (v) => T + ih - (v / cumMax) * ih;
+  const cx = (i) => L + band * i + band / 2;
   const empty = series.every((s) => s.collected + s.unpaid === 0);
-  const ticks = [0, 1, 2, 3, 4].map((i) => (max / 4) * i);
+  const line = cumulative.map((v, i) => `${i ? 'L' : 'M'}${cx(i).toFixed(1)},${yc(v).toFixed(1)}`).join(' ');
+  const lastI = series.length - 1;
   return (
     <div className="chart-wrap" onMouseLeave={() => setTip(null)}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Collected and unpaid amounts over time">
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className="grid" />
-            <text x={L - 8} y={y(t) + 4} textAnchor="end" className="axis">{nf.format(Math.round(t))}</text>
+      <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Collected and unpaid amounts over time, with the running total">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <g key={i}>
+            <line x1={L} x2={W - R} y1={y((max / 4) * i)} y2={y((max / 4) * i)} className="grid" />
+            <text x={L - 8} y={y((max / 4) * i) + 4} textAnchor="end" className="axis">{compact((max / 4) * i)}</text>
+            <text x={W - R + 8} y={y((max / 4) * i) + 4} className="axis cum">{compact((cumMax / 4) * i)}</text>
           </g>
         ))}
         <g key={animKey}>
           {series.map((s, i) => {
-            const x = L + band * i + (band - bw) / 2;
-            const hc = (s.collected / max) * ih, hu = (s.unpaid / max) * ih;
+            const x = cx(i) - bw / 2;
             const delay = `${i * 55}ms`;
             return (
-              <g key={s.start}>
-                {s.unpaid > 0 && <rect className="bar-u grow" style={{ animationDelay: delay }} x={x} y={y(s.collected + s.unpaid)} width={bw} height={hu} rx="4" />}
-                {s.collected > 0 && <rect className="bar-c grow" style={{ animationDelay: delay }} x={x} y={y(s.collected)} width={bw} height={hc} rx="4" />}
-                <text x={x + bw / 2} y={H - 16} textAnchor="middle" className="axis">{s.label}</text>
-                <rect x={L + band * i} y={T} width={band} height={ih} className="hit" tabIndex={0}
-                  aria-label={`${s.label}: collected ${s.collected}, unpaid ${s.unpaid}`}
-                  onMouseEnter={() => setTip(i)} onFocus={() => setTip(i)} onBlur={() => setTip(null)} />
+              <g key={s.start} className={tip === i ? 'col on' : 'col'}>
+                {s.unpaid > 0 && <rect className="bar-u grow" style={{ animationDelay: delay }} x={x} y={y(s.collected + s.unpaid)} width={bw} height={(s.unpaid / max) * ih} rx="4" />}
+                {s.collected > 0 && <rect className="bar-c grow" style={{ animationDelay: delay }} x={x} y={y(s.collected)} width={bw} height={(s.collected / max) * ih} rx="4" />}
               </g>
             );
           })}
+          {cumulative[lastI] > 0 && (
+            <>
+              <path className="cum-line" d={line} pathLength="1" />
+              {cumulative.map((v, i) => <circle key={i} className="cum-pt" cx={cx(i)} cy={yc(v)} r={i === lastI ? 4.5 : 2.6} />)}
+              <circle className="cum-pulse" cx={cx(lastI)} cy={yc(cumulative[lastI])} r="4.5" />
+            </>
+          )}
         </g>
+        {series.map((s, i) => (
+          <g key={`h${s.start}`}>
+            <text x={cx(i)} y={H - 16} textAnchor="middle" className="axis">{s.label}</text>
+            <rect x={L + band * i} y={T} width={band} height={ih} className="hit" tabIndex={0} role="button"
+              aria-label={`${s.label}: collected ${s.collected}, unpaid ${s.unpaid}. Press Enter to zoom in.`}
+              onMouseEnter={() => setTip(i)} onFocus={() => setTip(i)} onBlur={() => setTip(null)}
+              onClick={() => onZoom(s)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onZoom(s); } }} />
+          </g>
+        ))}
       </svg>
       {empty && <p className="chart-empty">No invoices in this period.</p>}
       {tip != null && series[tip] && (
-        <div className="tip" style={{ left: `${((L + band * (tip + 0.5)) / W) * 100}%` }} role="status">
+        <div className="tip" style={{ left: `${(cx(tip) / W) * 100}%` }} role="status">
           <b>{series[tip].label}</b>
           <span><i className="dot c" />Collected {nf.format(series[tip].collected)}</span>
           <span><i className="dot u" />Unpaid {nf.format(series[tip].unpaid)}</span>
+          <span><i className="dot t" />Running total {nf.format(cumulative[tip])}</span>
+          <em>Click to zoom in</em>
         </div>
       )}
-    </div>
-  );
-}
-
-// Donut by category: each segment draws itself.
-function Donut({ rows }) {
-  const [ready, setReady] = useState(false);
-  useEffect(() => { setReady(false); const id = setTimeout(() => setReady(true), 60); return () => clearTimeout(id); }, [rows]);
-  const items = rows.map((r) => ({ name: r.category, v: r.collected + r.unpaid + r.review })).filter((r) => r.v > 0);
-  const total = items.reduce((a, r) => a + r.v, 0);
-  const R = 62, C = 2 * Math.PI * R;
-  let offset = 0;
-  return (
-    <div className="donut-box">
-      <svg viewBox="0 0 180 180" role="img" aria-label="Invoices by category">
-        <circle cx="90" cy="90" r={R} className="donut-bg" />
-        {items.map((r, i) => {
-          const len = (r.v / total) * C;
-          const seg = (
-            <circle key={r.name} cx="90" cy="90" r={R} className="donut-seg" stroke={PALETTE[i % PALETTE.length]}
-              strokeDasharray={`${ready ? Math.max(len - 2, 0) : 0} ${C}`} strokeDashoffset={-offset}
-              style={{ transitionDelay: `${i * 120}ms` }} />
-          );
-          offset += len;
-          return seg;
-        })}
-        <text x="90" y="86" textAnchor="middle" className="donut-n">{nf.format(total)}</text>
-        <text x="90" y="106" textAnchor="middle" className="donut-l">invoiced</text>
-      </svg>
-      <ul className="legend">
-        {items.length === 0 && <li className="muted">Nothing invoiced yet.</li>}
-        {items.map((r, i) => (
-          <li key={r.name}><i className="dot" style={{ background: PALETTE[i % PALETTE.length] }} /><span>{r.name}</span><b>{nf.format(r.v)}</b><em>{Math.round((r.v / total) * 100)}%</em></li>
-        ))}
-      </ul>
     </div>
   );
 }
@@ -145,13 +92,48 @@ function Methods({ rows }) {
   );
 }
 
-export default function Finance({ onError }) {
+// Validated invoices that are still unpaid, the oldest first, with a one-click reminder (at most one a day per invoice).
+function Chase({ rows, total, onRemind, busy }) {
+  if (!rows.length) return <p className="muted">Nothing to chase: every validated invoice is paid.</p>;
+  return (
+    <>
+      <div className="tablewrap">
+        <table>
+          <thead><tr><th>Student</th><th>Invoice</th><th style={{ textAlign: 'right' }}>Amount</th><th>Waiting</th><th>Reminder</th></tr></thead>
+          <tbody>
+            {rows.map((r) => {
+              const recent = r.last_reminder_at && Date.now() - new Date(`${r.last_reminder_at}Z`).getTime() < DAY;
+              const tone = r.days_waiting >= 14 ? 'bad' : r.days_waiting >= 7 ? 'warn' : 'ok';
+              return (
+                <tr key={r.designation_id}>
+                  <td>{r.student}</td>
+                  <td><span className="ref">{r.invoice_number}</span><span className="ttl">{r.reference}</span></td>
+                  <td style={{ textAlign: 'right' }}><b>{nf.format(r.amount)}</b></td>
+                  <td><span className={`wait ${tone}`}>{r.days_waiting === 0 ? 'today' : `${r.days_waiting} day${r.days_waiting > 1 ? 's' : ''}`}</span></td>
+                  <td>
+                    {recent
+                      ? <span className="muted">Reminded {fmtWhen(r.last_reminder_at)}</span>
+                      : <button className="btn" disabled={busy === r.designation_id} onClick={() => onRemind(r)}>{busy === r.designation_id ? 'Sending…' : 'Send reminder'}</button>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {total > rows.length && <p className="hint" style={{ marginBottom: 0 }}>Showing the {rows.length} oldest of {total} unpaid invoices.</p>}
+    </>
+  );
+}
+
+export default function Finance({ onError, onNotify }) {
   const [granularity, setGranularity] = useState('month');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [reminding, setReminding] = useState(null);
   const [err, setErr] = useState('');
   const [animKey, setAnimKey] = useState(0);
 
@@ -173,6 +155,25 @@ export default function Finance({ onError }) {
 
   const filtered = dateFrom || dateTo || categoryId;
   const reset = () => { setDateFrom(''); setDateTo(''); setCategoryId(''); };
+  // Zoom: a month becomes its weeks, a week becomes that single week.
+  const zoom = (bucket) => { setDateFrom(bucket.start); setDateTo(bucket.end); if (granularity === 'month') setGranularity('week'); };
+
+  const remind = async (row) => {
+    setReminding(row.designation_id);
+    try {
+      await remindPayment(row.designation_id);
+      onNotify?.(`Reminder sent to ${row.student}`);
+      await load();
+    } catch (e) {
+      onError(e);
+    } finally {
+      setReminding(null);
+    }
+  };
+
+  const s = data?.series || [];
+  const rate = s.map((b) => (b.collected + b.unpaid ? Math.round((100 * b.collected) / (b.collected + b.unpaid)) : 0));
+  const prev = data?.previous;
 
   return (
     <div className="finance">
@@ -201,27 +202,42 @@ export default function Finance({ onError }) {
         <div className="panel empty"><b>Loading…</b></div>
       ) : (
         <div className={busy ? 'fin-body busy' : 'fin-body'}>
+          <p className="fin-period">Period: <b>{data.date_from}</b> to <b>{data.date_to}</b> ({data.period_days} days)
+            {' '}· compared with <b>{prev.from}</b> to <b>{prev.to}</b></p>
           <div className="kpis">
-            <Kpi label="Collected" value={data.collected} tone="ok" hint={`${data.paid_count} payment${data.paid_count === 1 ? '' : 's'} received`} />
-            <Kpi label="Still unpaid" value={data.unpaid} tone="warn" hint={`${data.unpaid_count} validated invoice${data.unpaid_count === 1 ? '' : 's'} waiting`} />
-            <Kpi label="Waiting for validation" value={data.to_validate} tone="info" hint={`${data.to_validate_count} proposed, not validated yet`} />
-            <Kpi label="Collection rate" value={data.collection_rate} suffix="%" tone="brand"
+            <Kpi label="Collected" value={data.collected} tone="ok" color="#0B9F6E" spark={s.map((b) => b.collected)}
+              delta={<Delta pct={data.deltas.collected_pct} title={`Previous period: ${nf.format(prev.collected)} from ${prev.paid_count} payment(s)`} />}
+              hint={`${data.paid_count} payment${data.paid_count === 1 ? '' : 's'} in the period`} />
+            <Kpi label="Still unpaid" value={data.unpaid} tone="warn" color="#E0A21A" spark={s.map((b) => b.unpaid)}
+              hint={`${data.unpaid_count} validated invoice${data.unpaid_count === 1 ? '' : 's'}, all periods`} />
+            <Kpi label="Waiting for validation" value={data.to_validate} tone="info" color="#18A0D8" spark={s.map((b) => b.review)}
+              hint={`${data.to_validate_count} proposed, not validated yet`} />
+            <Kpi label="Collection rate" value={data.collection_rate} suffix="%" tone="brand" color="#3340F5" spark={rate}
               hint={data.average_invoice != null ? `Average invoice ${nf.format(data.average_invoice)}` : 'No invoice yet'} />
           </div>
 
           <section className="panel pad">
             <div className="fin-head">
               <h3>{granularity === 'week' ? 'Weekly' : 'Monthly'} money in</h3>
-              <div className="key"><span><i className="dot c" />Collected</span><span><i className="dot u" />Unpaid</span></div>
+              <div className="key"><span><i className="dot c" />Collected</span><span><i className="dot u" />Unpaid</span><span><i className="dot t" />Running total (right scale)</span></div>
             </div>
-            <BarChart series={data.series} animKey={animKey} />
-            <p className="hint" style={{ marginBottom: 0 }}>Collected counts on the day of payment, unpaid on the day the invoice was validated. Amounts are in demo currency units.</p>
+            <BarChart series={s} animKey={animKey} onZoom={zoom} />
+            <p className="hint" style={{ marginBottom: 0 }}>Click a bar to zoom in. Collected counts on the day of payment, unpaid on the day the invoice was validated. Amounts are in demo currency units.</p>
           </section>
 
           <div className="two">
-            <section className="panel pad"><h3>By category</h3><Donut rows={data.by_category} /></section>
+            <section className="panel pad"><h3>By category</h3>
+              <DonutChart unit="invoiced" clearLabel="Show all categories" selected={categoryId}
+                items={data.by_category.map((r) => ({ id: r.category_id, name: r.category, v: r.collected + r.unpaid + r.review }))}
+                onPick={(id) => setCategoryId(String(id))} onClear={() => setCategoryId('')} /></section>
             <section className="panel pad"><h3>Payment methods</h3><Methods rows={data.by_method} /></section>
           </div>
+
+          <section className="panel pad">
+            <div className="fin-head"><h3>Unpaid invoices to chase</h3>
+              {data.to_chase_total > 0 && <span className="muted">{data.to_chase_total} waiting · {nf.format(data.unpaid)} in total</span>}</div>
+            <Chase rows={data.to_chase} total={data.to_chase_total} onRemind={remind} busy={reminding} />
+          </section>
 
           <section className="panel pad">
             <h3>Latest payments</h3>

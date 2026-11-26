@@ -1,6 +1,12 @@
 import { STATUSES, STAGES, SHOW_CATEGORIES } from './data.js';
 
-const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
+// Address of the API. By default: the machine that served the page, port 8000, so it works on localhost and also when another
+// computer opens http://<ip-of-the-server>:5173. VITE_API_URL overrides it (production, or an API on another machine), except
+// that a "localhost" value is ignored when the page itself is opened through a network address: it would point to the visitor.
+const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i;
+const PAGE_IS_LOCAL = ['localhost', '127.0.0.1', '[::1]', ''].includes(window.location.hostname);
+const CONFIGURED = import.meta.env.VITE_API_URL;
+const BASE = (CONFIGURED && (PAGE_IS_LOCAL || !LOOPBACK.test(CONFIGURED)) ? CONFIGURED : `http://${window.location.hostname}:8000`).replace(/\/$/, '');
 const TOKEN_KEY = 'heard_token';
 const PREFIX = { STUDENT: '/api/student', COORDINATOR: '/api/coordinator', ADMIN: '/api/admin' };
 
@@ -187,11 +193,21 @@ export async function reviewComplaint(id, satisfied, comment = '') {
   return toComplaint(await request(`/api/student/complaints/${id}/review`, { method: 'POST', json: { satisfied, comment } }));
 }
 
-export function getReport(role, { dateFrom, dateTo } = {}) {
+export function getReport(role, { dateFrom, dateTo, categoryId } = {}) {
   const p = new URLSearchParams();
   if (dateFrom) p.set('date_from', dateFrom);
   if (dateTo) p.set('date_to', dateTo);
+  if (categoryId) p.set('category_id', categoryId);
   return request(`${PREFIX[role.toUpperCase()]}/reports/summary?${p}`);
+}
+
+// Complaints over time (lodged / resolved / still open per week or month), compared with the previous period
+export function getReportTrends(role, { granularity = 'month', dateFrom, dateTo, categoryId } = {}) {
+  const p = new URLSearchParams({ granularity });
+  if (dateFrom) p.set('date_from', dateFrom);
+  if (dateTo) p.set('date_to', dateTo);
+  if (categoryId) p.set('category_id', categoryId);
+  return request(`${PREFIX[role.toUpperCase()]}/reports/trends?${p}`);
 }
 
 // Fichier protégé par le jeton : on le télécharge avec l'en-tête Authorization
@@ -211,10 +227,11 @@ export async function fetchCommentPictureUrl(role, id, commentId, attachmentId) 
   return URL.createObjectURL(blob);
 }
 
-export async function downloadReportCsv(role, { dateFrom, dateTo } = {}) {
+export async function downloadReportCsv(role, { dateFrom, dateTo, categoryId } = {}) {
   const p = new URLSearchParams();
   if (dateFrom) p.set('date_from', dateFrom);
   if (dateTo) p.set('date_to', dateTo);
+  if (categoryId) p.set('category_id', categoryId);
   const blob = await fetchBlob(`${PREFIX[role.toUpperCase()]}/reports/complaints.csv?${p}`);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -325,7 +342,12 @@ export const validateInvoice = (role, id, did) => designationCall(role, id, did,
 export const rejectInvoice = (role, id, did, reason) => designationCall(role, id, did, 'invoice/reject', { reason });
 export const getMyReceipt = (id) => request(`/api/student/liabilities/${id}/receipt`);
 export const getStaffReceipt = (role, id, did) => request(`${prefix(role)}/complaints/${id}/investigation/designations/${did}/receipt`);
-export const listPendingInvoices = () => request('/api/admin/investigations/pending');
+// Lists that can grow are read one page at a time: { items, total } (the total comes from the X-Total-Count header)
+async function page(path, { skip = 0, limit = PAGE_SIZE } = {}) {
+  const { data, headers } = await request(`${path}${path.includes('?') ? '&' : '?'}skip=${skip}&limit=${limit}`, { withHeaders: true });
+  return { items: data, total: Number(headers.get('X-Total-Count') ?? data.length) };
+}
+export const listPendingInvoices = (opts) => page('/api/admin/investigations/pending', opts);
 export const clearDesignation = (role, id, did, reason) => designationCall(role, id, did, 'clear', { reason });
 export const remindDesignation = (role, id, did) => designationCall(role, id, did, 'remind');
 export const closeInvestigation = (role, id, outcome, note) =>
@@ -337,7 +359,7 @@ export async function fetchInvestigationEvidenceUrl(role, id, evidenceId) {
 }
 
 // Étudiant désigné : ses dossiers, sa réponse, le paiement
-export const listMyLiabilities = () => request('/api/student/liabilities');
+export const listMyLiabilities = (opts) => page('/api/student/liabilities', opts);
 export const getMyLiability = (id) => request(`/api/student/liabilities/${id}`);
 export function respondLiability(id, { decision, text, files = [] }) {
   const fd = new FormData();
@@ -360,9 +382,11 @@ export async function fetchLiabilityEvidenceUrl(id, evidenceId) {
 /* ---------- Notifications et emails ---------- */
 export const listNotifications = (role) => request(`${prefix(role)}/notifications?limit=30`);
 export const markNotificationRead = (role, id) => request(`${prefix(role)}/notifications/${id}/read`, { method: 'PATCH' });
-export const listOutbox = () => request('/api/admin/outbox?limit=100');
+export const listOutbox = (opts) => page('/api/admin/outbox', opts);
 // Secure link written in an email: which file it opens and for which account (no sign-in needed)
 export const checkLink = (t) => request(`/auth/link?t=${encodeURIComponent(t)}`);
+// Live updates: did anything change for me? Polled every few seconds.
+export const getPulse = (role) => request(`${PREFIX[role.toUpperCase()]}/notifications/pulse`);
 export const getSmtpStatus = () => request('/api/admin/outbox/status');
 export const sendTestEmail = (toEmail) => request('/api/admin/outbox/test', { method: 'POST', json: { to_email: toEmail } });
 export const retryEmail = (id) => request(`/api/admin/outbox/${id}/retry`, { method: 'POST' });
@@ -371,6 +395,7 @@ export const retryEmail = (id) => request(`/api/admin/outbox/${id}/retry`, { met
 export const trackComplaint = (reference) => request(`/public/track/${encodeURIComponent(reference.trim())}`);
 
 // Administrator: money collected / unpaid / waiting for validation
+export const remindPayment = (designationId) => request(`/api/admin/finance/remind/${designationId}`, { method: 'POST' });
 export function getFinance({ granularity = 'month', dateFrom, dateTo, categoryId } = {}) {
   const p = new URLSearchParams({ granularity });
   if (dateFrom) p.set('date_from', dateFrom);

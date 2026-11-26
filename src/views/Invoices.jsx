@@ -1,17 +1,27 @@
 import { useEffect, useState } from 'react';
 import { Tone } from '../components/Investigation.jsx';
+import Pager from '../components/Pager.jsx';
 import { CASE_STATE } from '../data.js';
 import * as api from '../api.js';
+
+const PAGE_SIZE = 20;
 
 // Administrateur : factures à valider (proposées par les coordinateurs) et dossiers payés à clôturer.
 export default function Invoices({ refreshKey, onOpen, onError }) {
   const [rows, setRows] = useState(null);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    api.listPendingInvoices().then((r) => alive && setRows(r)).catch((e) => { if (alive) { onError(e); setRows([]); } });
+    api.listPendingInvoices({ skip: page * PAGE_SIZE, limit: PAGE_SIZE }).then(({ items, total: t }) => {
+      if (!alive) return;
+      if (items.length === 0 && page > 0) { setPage(page - 1); return; } // the last page emptied itself
+      setRows(items);
+      setTotal(t);
+    }).catch((e) => { if (alive) { onError(e); setRows([]); } });
     return () => { alive = false; };
-  }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [refreshKey, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!rows) return <div className="panel empty"><b>Loading…</b></div>;
   if (!rows.length) {
@@ -37,6 +47,7 @@ export default function Invoices({ refreshKey, onOpen, onError }) {
     <>
       <List title="Invoices to validate" note="The student sees an invoice only after you validate it." items={todo} />
       <List title="Paid, to close" note="The student has paid. Close the case." items={toClose} />
+      <Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} />
     </>
   );
 }

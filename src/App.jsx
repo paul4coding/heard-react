@@ -21,6 +21,7 @@ import { STATUSES } from './data.js';
 import * as api from './api.js';
 
 const systemDark = () => window.matchMedia('(prefers-color-scheme: dark)').matches;
+const PULSE_MS = 3000; // how often the screen asks the server if anything changed
 const OVERVIEW_ITEMS = 50; // plaintes récentes affichées dans les aperçus (les compteurs, eux, sont exacts)
 
 export default function App() {
@@ -104,8 +105,8 @@ export default function App() {
       if (u.role === 'admin') {
         const [stats, unassigned, rejected] = await Promise.all([
           api.getStats(),
-          api.listComplaints('admin', { unassigned: true, limit: 20 }),
-          api.listComplaints('admin', { rejected: true, limit: 20 }),
+          api.listComplaints('admin', { unassigned: true, limit: 15 }), // 6 are shown: the extra ones make up for the rejected ones taken out below
+          api.listComplaints('admin', { rejected: true, limit: 4 }),
         ]);
         // « Unassigned » = en attente d'affectation : les plaintes rejetées ont leur propre bloc
         const waiting = { total: unassigned.total - rejected.total, items: unassigned.items.filter((c) => !c.rejected) };
@@ -125,9 +126,7 @@ export default function App() {
   const loadPending = useCallback(async (u) => {
     if (u.role === 'coordinator') return;
     try {
-      setPending(u.role === 'admin'
-        ? (await api.listPendingInvoices()).length
-        : (await api.listMyLiabilities()).filter((r) => r.needs_action).length);
+      setPending((await api.getPulse(u.role)).pending); // one light call instead of downloading whole lists to count them
     } catch {
       /* le compteur n'est qu'une aide */
     }
@@ -198,6 +197,52 @@ export default function App() {
     loadOverview(user);
     loadPending(user);
   };
+
+  // Live updates without reloading the page: every few seconds ask the server if anything changed for this user.
+  // A changed fingerprint reloads the lists, counters, bell and the open file; a new notification shows a toast.
+  const live = useRef(null);
+  live.current = {
+    notify,
+    fail,
+    refresh: () => {
+      refreshAll();
+      if (open && selected) {
+        api.getComplaint(role, selected.id).then((full) => setSelected((cur) => (cur && cur.id === full.id ? full : cur))).catch(() => {});
+      }
+    },
+  };
+  useEffect(() => {
+    if (!user) return undefined;
+    let stopped = false;
+    let busy = false;
+    let version = null;
+    let newest = null;
+    const tick = async () => {
+      if (stopped || busy || document.hidden) return;
+      busy = true;
+      try {
+        const p = await api.getPulse(user.role);
+        if (typeof p.pending === 'number') setPending(p.pending);
+        if (version === null) {
+          version = p.version;
+          newest = p.latest?.id ?? 0;
+        } else {
+          if (p.latest && p.latest.id > newest) { newest = p.latest.id; live.current.notify(p.latest.message); }
+          if (p.version !== version) { version = p.version; live.current.refresh(); }
+        }
+      } catch (e) {
+        if (e.status === 401) live.current.fail(e);
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = setInterval(tick, PULSE_MS);
+    const wake = () => { if (!document.hidden) tick(); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    tick();
+    return () => { stopped = true; clearInterval(timer); document.removeEventListener('visibilitychange', wake); window.removeEventListener('focus', wake); };
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ouvre le tiroir tout de suite avec la ligne déjà connue, puis charge le détail (messages, historique)
   const openComplaint = async (c) => {
@@ -376,7 +421,7 @@ export default function App() {
       content = <Invoices refreshKey={refreshKey} onOpen={openComplaintById} onError={fail} />;
       break;
     case 'admin.finance':
-      content = <Finance key="finance" onError={fail} />;
+      content = <Finance key="finance" onError={fail} onNotify={notify} />;
       break;
     case 'admin.emails':
       content = <Emails key="emails" onError={fail} />;
@@ -401,11 +446,11 @@ export default function App() {
       <Drawer
         complaint={selected}
         role={role} userId={user.id} coordinators={coordinators} loading={detailLoading}
-        open={open} onClose={close} onAction={act} onUpload={uploadMore} onDeleteAttachment={removeAttachment}
+        open={open} liveKey={refreshKey} onClose={close} onAction={act} onUpload={uploadMore} onDeleteAttachment={removeAttachment}
         onNotify={notify} onError={fail}
       />
       {role === 'student' && (
-        <LiabilityDrawer id={liabilityId} onClose={() => setLiabilityId(null)} onChanged={refreshAll} onNotify={notify} onError={fail} />
+        <LiabilityDrawer id={liabilityId} liveKey={refreshKey} onClose={() => setLiabilityId(null)} onChanged={refreshAll} onNotify={notify} onError={fail} />
       )}
       <Toast toast={toast} />
     </>
