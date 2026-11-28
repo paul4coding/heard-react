@@ -103,20 +103,22 @@ export default function App() {
   const loadOverview = useCallback(async (u) => {
     try {
       if (u.role === 'admin') {
-        const [stats, unassigned, rejected] = await Promise.all([
+        const [stats, unassigned, rejected, trends] = await Promise.all([
           api.getStats(),
           api.listComplaints('admin', { unassigned: true, limit: 15 }), // 6 are shown: the extra ones make up for the rejected ones taken out below
           api.listComplaints('admin', { rejected: true, limit: 4 }),
+          api.getReportTrends('admin', { granularity: 'week' }).catch(() => null),
         ]);
         // « Unassigned » = en attente d'affectation : les plaintes rejetées ont leur propre bloc
         const waiting = { total: unassigned.total - rejected.total, items: unassigned.items.filter((c) => !c.rejected) };
-        setOverview({ stats, unassigned: waiting, rejected });
+        setOverview({ stats, unassigned: waiting, rejected, trends });
       } else {
-        const [stats, { items }] = await Promise.all([
+        const [stats, { items }, trends] = await Promise.all([
           api.getMyStats(u.role),
           api.listComplaints(u.role, { limit: OVERVIEW_ITEMS }),
+          u.role === 'coordinator' ? api.getReportTrends('coordinator', { granularity: 'week' }).catch(() => null) : Promise.resolve(null),
         ]);
-        setOverview({ stats, items });
+        setOverview({ stats, items, trends });
       }
     } catch (e) {
       fail(e);
@@ -405,7 +407,7 @@ export default function App() {
         : <NewComplaint onSubmit={create} />;
       break;
     case 'admin.overview':
-      content = <AdminOverview {...props} />;
+      content = <AdminOverview {...props} name={user.name} pending={pending} onGo={nav} />;
       break;
     case 'coordinator.overview':
       content = <CoordinatorOverview {...props} />;

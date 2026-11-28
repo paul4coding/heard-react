@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 export const nf = new Intl.NumberFormat('en-US');
 export const PALETTE = ['#3340F5', '#0B9F6E', '#E0A21A', '#E0446A', '#18A0D8', '#8A5CF6', '#8A8FB0'];
 
+// Amounts are shown in yuan (the demo currency of Alipay and WeChat Pay).
+export const money = (n) => `¥${nf.format(n)}`;
+
 export const compact = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n % 1000 ? 1 : 0)}k` : String(Math.round(n)));
 
 // Number that counts up to its target (timer based, so it also finishes in a background tab).
@@ -61,12 +64,12 @@ export function Delta({ pct, title, better = 'up' }) {
   return <span className={`delta ${tone}`} title={title}>{up ? '▲' : '▼'} {Math.abs(pct)}% <i>vs previous period</i></span>;
 }
 
-export function Kpi({ label, value, suffix = '', tone, hint, spark, color, delta }) {
+export function Kpi({ label, value, prefix = '', suffix = '', tone, hint, spark, color, delta }) {
   const shown = useCountUp(value);
   return (
     <div className={`kpi ${tone}`}>
       <span className="kpi-l">{label}</span>
-      <b className="kpi-v">{value == null ? '—' : `${nf.format(shown)}${suffix}`}</b>
+      <b className="kpi-v">{value == null ? '—' : `${prefix}${nf.format(shown)}${suffix}`}</b>
       {delta}
       <span className="kpi-h">{hint}</span>
       {spark && <Spark values={spark} color={color} />}
@@ -75,7 +78,7 @@ export function Kpi({ label, value, suffix = '', tone, hint, spark, color, delta
 }
 
 // Donut: each segment draws itself. With `onPick`, a click on a segment or on its legend line keeps only that item.
-export function DonutChart({ items, selected, onPick, onClear, unit = 'total', colors = PALETTE, clearLabel = 'Show all' }) {
+export function DonutChart({ items, selected, onPick, onClear, unit = 'total', colors = PALETTE, clearLabel = 'Show all', format = nf.format }) {
   const [ready, setReady] = useState(false);
   useEffect(() => { setReady(false); const id = setTimeout(() => setReady(true), 60); return () => clearTimeout(id); }, [items]);
   const shown = items.filter((r) => r.v > 0);
@@ -94,13 +97,13 @@ export function DonutChart({ items, selected, onPick, onClear, unit = 'total', c
               style={{ transitionDelay: `${i * 120}ms`, cursor: pickable(r) ? 'pointer' : 'default' }}
               strokeDasharray={`${ready ? Math.max(len - 2, 0) : 0} ${C}`} strokeDashoffset={-offset}
               onClick={() => pickable(r) && onPick(r.id)}>
-              <title>{`${r.name}: ${nf.format(r.v)}${pickable(r) ? '. Click to filter.' : ''}`}</title>
+              <title>{`${r.name}: ${format(r.v)}${pickable(r) ? '. Click to filter.' : ''}`}</title>
             </circle>
           );
           offset += len;
           return seg;
         })}
-        <text x="90" y="86" textAnchor="middle" className="donut-n">{nf.format(total)}</text>
+        <text x="90" y="86" textAnchor="middle" className="donut-n">{format(total)}</text>
         <text x="90" y="106" textAnchor="middle" className="donut-l">{unit}</text>
       </svg>
       <ul className="legend">
@@ -108,12 +111,36 @@ export function DonutChart({ items, selected, onPick, onClear, unit = 'total', c
         {shown.map((r, i) => (
           <li key={r.name}>
             <button type="button" className="legend-btn" disabled={!pickable(r)} onClick={() => onPick(r.id)} aria-label={pickable(r) ? `Show only ${r.name}` : r.name}>
-              <i className="dot" style={{ background: colors[i % colors.length] }} /><span>{r.name}</span><b>{nf.format(r.v)}</b><em>{Math.round((r.v / total) * 100)}%</em>
+              <i className="dot" style={{ background: colors[i % colors.length] }} /><span>{r.name}</span><b>{format(r.v)}</b><em>{Math.round((r.v / total) * 100)}%</em>
             </button>
           </li>
         ))}
         {selected && onClear && <li><button type="button" className="btn ghost" onClick={onClear}>{clearLabel}</button></li>}
       </ul>
+    </div>
+  );
+}
+
+// Quick periods for the Finance and Reports pages: one click sets the dates and the grouping.
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export function quickPeriods() {
+  const t = new Date();
+  return [
+    { id: 'month', label: 'This month', dateFrom: isoDay(new Date(t.getFullYear(), t.getMonth(), 1)), dateTo: isoDay(t), granularity: 'week' },
+    { id: '3m', label: 'Last 3 months', dateFrom: isoDay(new Date(t.getFullYear(), t.getMonth() - 2, 1)), dateTo: isoDay(t), granularity: 'month' },
+    { id: '6m', label: 'Last 6 months', dateFrom: '', dateTo: '', granularity: 'month' },
+    { id: 'year', label: 'This year', dateFrom: isoDay(new Date(t.getFullYear(), 0, 1)), dateTo: isoDay(t), granularity: 'month' },
+  ];
+}
+
+export function PeriodPresets({ dateFrom, dateTo, granularity, onPick }) {
+  const list = quickPeriods();
+  const active = list.find((p) => p.dateFrom === dateFrom && p.dateTo === dateTo && p.granularity === granularity)?.id;
+  return (
+    <div className="presets" role="group" aria-label="Quick periods">
+      {list.map((p) => (
+        <button key={p.id} type="button" className={`preset${active === p.id ? ' on' : ''}`} aria-pressed={active === p.id} onClick={() => onPick(p)}>{p.label}</button>
+      ))}
     </div>
   );
 }

@@ -301,6 +301,9 @@ export default function Drawer({ complaint: c, role, userId, coordinators, open,
       <>
         <Pill stage={c.stage} />
         <h2>{c.title}</h2>
+        {!isStudent && c.improperImage && (
+          <div className="banner warn flagged-banner" role="alert"><Icon name="shield" /><span><b>Flagged: this complaint has a photo that may contain improper content.</b> It stays hidden, and you are asked before it opens.</span></div>
+        )}
         <div className="dsec"><Tracker stage={c.stage} /></div>
         <dl className="panel meta">
           {c.cat && <div><dt>Category</dt><dd>{c.cat}</dd></div>}

@@ -28,7 +28,7 @@ export function Lightbox({ url, att, onClose }) {
   );
 }
 
-export function Thumb({ load, att, canDelete, onView, onDelete }) {
+export function Thumb({ load, att, canDelete, gated, onView, onDelete }) {
   const [url, setUrl] = useState(null);
   const [failed, setFailed] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -53,7 +53,8 @@ export function Thumb({ load, att, canDelete, onView, onDelete }) {
   return (
     <div className="att">
       <button type="button" className="att-th" onClick={() => url && onView(url, att)} aria-label={`Open ${att.name}`} disabled={failed || !url}>
-        {failed ? <span className="att-msg">Could not load</span> : url ? <img src={url} alt={att.name} /> : <span className="att-msg">Loading…</span>}
+        {failed ? <span className="att-msg">Could not load</span> : url ? <img src={url} alt={gated ? 'Hidden image' : att.name} /> : <span className="att-msg">Loading…</span>}
+        {gated && url && <span className="att-veil"><Icon name="shield" /><b>May contain improper content</b><small>Click to read the warning</small></span>}
       </button>
       <span className="att-name" title={att.name}>{att.name}</span>
       <span className="att-size">{formatSize(att.size)}</span>
@@ -91,8 +92,24 @@ export default function Attachments({ complaint: c, role, userId, onUpload, onDe
   const [pickerKey, setPickerKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState(null);
+  const [ask, setAsk] = useState(null);       // flagged attachment waiting for the viewer's decision
+  const [opening, setOpening] = useState(false);
+  const [openErr, setOpenErr] = useState('');
 
   const isOwner = role === 'student';
+  const isGated = (a) => a.improper && a.uploaderId !== userId; // the sender always sees their own photo
+  const reveal = async () => {
+    setOpening(true);
+    setOpenErr('');
+    try {
+      const url = await fetchAttachmentUrl(role, c.id, ask.id, { reveal: true });
+      setView({ url, att: ask });
+      setAsk(null);
+    } catch {
+      setOpenErr('Could not open the image. Try again.');
+    }
+    setOpening(false);
+  };
   const closed = c.stage === 4;
   const capacity = MAX_FILES - c.attachments.length;
   const canAdd = isOwner && !closed && capacity > 0;
@@ -112,12 +129,15 @@ export default function Attachments({ complaint: c, role, userId, onUpload, onDe
     <div className="dsec">
       <h3>Photo</h3>
       {c.attachments.length === 0 && <p style={{ color: 'var(--ink-3)', marginBottom: 12 }}>No photo attached.</p>}
+      {isOwner && c.attachments.some((a) => a.improper) && (
+        <div className="banner warn"><Icon name="info" /><span><b>This photo was flagged as possibly improper.</b> Staff will see it hidden and must confirm before opening it. If it was a mistake, they can clear the flag.</span></div>
+      )}
       {c.attachments.length > 0 && (
         <div className="att-grid">
           {c.attachments.map((a) => (
-            <Thumb key={a.id} load={() => fetchAttachmentUrl(role, c.id, a.id)} att={a}
+            <Thumb key={a.id} load={() => fetchAttachmentUrl(role, c.id, a.id)} att={a} gated={isGated(a)}
               canDelete={isOwner && !closed && a.uploaderId === userId}
-              onView={(url, att) => setView({ url, att })} onDelete={onDelete} />
+              onView={(url, att) => (isGated(att) ? setAsk(att) : setView({ url, att }))} onDelete={onDelete} />
           ))}
         </div>
       )}
@@ -135,6 +155,22 @@ export default function Attachments({ complaint: c, role, userId, onUpload, onDe
         <p style={{ color: 'var(--ink-3)', fontSize: 13, marginTop: 10 }}>
           A complaint can have one photo. Remove it to add another.
         </p>
+      )}
+      {ask && (
+        <div className="lightbox" role="alertdialog" aria-modal="true" aria-labelledby="imp-t" onClick={() => setAsk(null)}>
+          <div className="imp-card" onClick={(e) => e.stopPropagation()}>
+            <span className="imp-ic"><Icon name="shield" /></span>
+            <h3 id="imp-t">This attachment may contain improper content</h3>
+            <p>An automatic check flagged this photo{ask.categories.length ? ` (${ask.categories.map((k) => k.replace('_', ' ')).join(', ')})` : ''}. It is hidden so that you do not see it by surprise.</p>
+            {ask.aiNote && <p className="imp-note"><b>What it possibly shows:</b> {ask.aiNote}</p>}
+            <p className="imp-note">The check can be wrong. Opening the photo is recorded.</p>
+            {openErr && <p className="imp-err" role="alert">{openErr}</p>}
+            <div className="imp-actions">
+              <button className="btn primary" autoFocus onClick={() => setAsk(null)}>Keep it hidden</button>
+              <button className="btn" disabled={opening} onClick={reveal}>{opening ? 'Opening…' : 'I understand, open it'}</button>
+            </div>
+          </div>
+        </div>
       )}
       {view && <Lightbox url={view.url} att={view.att} onClose={() => setView(null)} />}
     </div>

@@ -18,6 +18,7 @@ export function QList({ list, empty, onOpen }) {
       {list.map((c) => (
         <button key={c.id} className="qitem" onClick={() => onOpen(c)}>
           <div className="t"><b>{c.title}</b><span>{c.ref}{c.cat ? ` · ${c.cat}` : ''}</span></div>
+          {c.improperImage && <span className="flag-chip" title="A photo may contain improper content">Flagged photo</span>}
           <Pill stage={c.stage} />
         </button>
       ))}

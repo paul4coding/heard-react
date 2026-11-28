@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import { Strip } from '../components/Lists.jsx';
-import { Delta, DonutChart, Kpi, compact, niceMax, nf } from '../components/charts.jsx';
+import { Delta, DonutChart, Kpi, PeriodPresets, compact, niceMax, nf } from '../components/charts.jsx';
 import { STAGES, STATUSES } from '../data.js';
 import { downloadReportCsv, fmtWhen, getReport, getReportTrends } from '../api.js';
 
@@ -155,6 +155,8 @@ export default function Reports({ role, onError }) {
   return (
     <div className="finance">
       <section className="panel pad fin-filters">
+        <div className="fin-presets"><PeriodPresets dateFrom={dateFrom} dateTo={dateTo} granularity={granularity}
+          onPick={(p) => { setDateFrom(p.dateFrom); setDateTo(p.dateTo); setGranularity(p.granularity); }} /></div>
         <div className="field"><span className="l" id="rep-g">Group by</span>
           <div className="seg" role="group" aria-labelledby="rep-g">
             {[['week', 'Weeks'], ['month', 'Months']].map(([k, t]) => (

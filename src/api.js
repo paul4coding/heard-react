@@ -124,7 +124,10 @@ export function toComplaint(c) {
     updated: fmtDate(c.updated_at),
     attachments: (c.attachments || []).map((a) => ({
       id: a.id, name: a.filename, type: a.content_type, size: a.size, uploaderId: a.uploaded_by_id,
+      improper: a.moderation_status === 'IMPROPER', severity: a.moderation_severity ?? null,
+      categories: a.categories || [], tags: a.tags || [], aiNote: a.moderation_description ?? null,
     })),
+    improperImage: !!c.has_improper_image, // an attachment was flagged as possibly improper: staff must confirm before opening it
     assignmentSource: c.assignment_source ?? null, // AUTO (par catégorie, rejetable) ou ADMIN
     rejected: !!c.is_rejected,                      // rejetée, en attente de réaffectation
     rejectionReason: c.rejections?.length ? c.rejections[c.rejections.length - 1].reason : null,
@@ -227,6 +230,22 @@ export async function fetchCommentPictureUrl(role, id, commentId, attachmentId) 
   return URL.createObjectURL(blob);
 }
 
+export async function downloadFinanceCsv({ granularity = 'month', dateFrom, dateTo, categoryId } = {}) {
+  const p = new URLSearchParams({ granularity });
+  if (dateFrom) p.set('date_from', dateFrom);
+  if (dateTo) p.set('date_to', dateTo);
+  if (categoryId) p.set('category_id', categoryId);
+  const blob = await fetchBlob(`/api/admin/finance/invoices.csv?${p}`);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'finance-invoices.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export async function downloadReportCsv(role, { dateFrom, dateTo, categoryId } = {}) {
   const p = new URLSearchParams();
   if (dateFrom) p.set('date_from', dateFrom);
@@ -255,10 +274,11 @@ export async function deleteAttachment(id, attachmentId) {
 }
 
 // L'endpoint exige le jeton : on télécharge le fichier avec l'en-tête Authorization puis on en fait une URL locale
-export async function fetchAttachmentUrl(role, id, attachmentId) {
+// reveal=true : l'utilisateur a lu l'avertissement et confirme (une pièce signalée est sinon renvoyée floutée)
+export async function fetchAttachmentUrl(role, id, attachmentId, { reveal = false } = {}) {
   let res;
   try {
-    res = await fetch(`${BASE}${PREFIX[role.toUpperCase()]}/complaints/${id}/attachments/${attachmentId}`, {
+    res = await fetch(`${BASE}${PREFIX[role.toUpperCase()]}/complaints/${id}/attachments/${attachmentId}${reveal ? '?reveal=true' : ''}`, {
       headers: { Authorization: `Bearer ${getToken()}` },
     });
   } catch {

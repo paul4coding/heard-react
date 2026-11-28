@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fmtWhen, getFinance, remindPayment } from '../api.js';
-import { Delta, DonutChart, Kpi, compact, niceMax, nf } from '../components/charts.jsx';
+import { downloadFinanceCsv, fmtWhen, getFinance, remindPayment } from '../api.js';
+import { Delta, DonutChart, Kpi, PeriodPresets, compact, money, niceMax, nf } from '../components/charts.jsx';
+import Icon from '../components/Icon.jsx';
 
 const METHOD = { ALIPAY: 'Alipay', WECHAT: 'WeChat Pay', BANK: 'Bank transfer', OTHER: 'Other' };
 const DAY = 24 * 3600 * 1000;
@@ -65,9 +66,9 @@ function BarChart({ series, animKey, onZoom }) {
       {tip != null && series[tip] && (
         <div className="tip" style={{ left: `${(cx(tip) / W) * 100}%` }} role="status">
           <b>{series[tip].label}</b>
-          <span><i className="dot c" />Collected {nf.format(series[tip].collected)}</span>
-          <span><i className="dot u" />Unpaid {nf.format(series[tip].unpaid)}</span>
-          <span><i className="dot t" />Running total {nf.format(cumulative[tip])}</span>
+          <span><i className="dot c" />Collected {money(series[tip].collected)}</span>
+          <span><i className="dot u" />Unpaid {money(series[tip].unpaid)}</span>
+          <span><i className="dot t" />Running total {money(cumulative[tip])}</span>
           <em>Click to zoom in</em>
         </div>
       )}
@@ -84,7 +85,7 @@ function Methods({ rows }) {
     <div className="bars">
       {rows.map((r) => (
         <div className="bar" key={r.method}>
-          <div className="t"><b>{METHOD[r.method] || r.method}</b><span>{nf.format(r.amount)} · {r.count} payment{r.count > 1 ? 's' : ''}</span></div>
+          <div className="t"><b>{METHOD[r.method] || r.method}</b><span>{money(r.amount)} · {r.count} payment{r.count > 1 ? 's' : ''}</span></div>
           <div className="b"><i style={{ width: ready ? `${(r.amount / max) * 100}%` : '0%' }} /></div>
         </div>
       ))}
@@ -108,7 +109,7 @@ function Chase({ rows, total, onRemind, busy }) {
                 <tr key={r.designation_id}>
                   <td>{r.student}</td>
                   <td><span className="ref">{r.invoice_number}</span><span className="ttl">{r.reference}</span></td>
-                  <td style={{ textAlign: 'right' }}><b>{nf.format(r.amount)}</b></td>
+                  <td style={{ textAlign: 'right' }}><b>{money(r.amount)}</b></td>
                   <td><span className={`wait ${tone}`}>{r.days_waiting === 0 ? 'today' : `${r.days_waiting} day${r.days_waiting > 1 ? 's' : ''}`}</span></td>
                   <td>
                     {recent
@@ -134,6 +135,7 @@ export default function Finance({ onError, onNotify }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [reminding, setReminding] = useState(null);
+  const [csvBusy, setCsvBusy] = useState(false);
   const [err, setErr] = useState('');
   const [animKey, setAnimKey] = useState(0);
 
@@ -158,6 +160,17 @@ export default function Finance({ onError, onNotify }) {
   // Zoom: a month becomes its weeks, a week becomes that single week.
   const zoom = (bucket) => { setDateFrom(bucket.start); setDateTo(bucket.end); if (granularity === 'month') setGranularity('week'); };
 
+  const exportCsv = async () => {
+    setCsvBusy(true);
+    try {
+      await downloadFinanceCsv({ granularity, dateFrom: data.date_from, dateTo: data.date_to, categoryId });
+    } catch (e) {
+      onError(e);
+    } finally {
+      setCsvBusy(false);
+    }
+  };
+
   const remind = async (row) => {
     setReminding(row.designation_id);
     try {
@@ -178,6 +191,8 @@ export default function Finance({ onError, onNotify }) {
   return (
     <div className="finance">
       <section className="panel pad fin-filters">
+        <div className="fin-presets"><PeriodPresets dateFrom={dateFrom} dateTo={dateTo} granularity={granularity}
+          onPick={(p) => { setDateFrom(p.dateFrom); setDateTo(p.dateTo); setGranularity(p.granularity); }} /></div>
         <div className="field"><span className="l" id="fin-g">Group by</span>
           <div className="seg" role="group" aria-labelledby="fin-g">
             {[['week', 'Weeks'], ['month', 'Months']].map(([k, t]) => (
@@ -194,6 +209,7 @@ export default function Finance({ onError, onNotify }) {
             <option value="">All categories</option>
             {(data?.categories || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select></label>
+        <button className="btn" disabled={!data || csvBusy} onClick={exportCsv}><Icon name="upload" />{csvBusy ? 'Preparing…' : 'Download CSV'}</button>
         {filtered && <button className="btn ghost" onClick={reset}>Clear filters</button>}
         {err && <p className="error" role="alert" style={{ margin: 0, flexBasis: '100%' }}>{err}</p>}
       </section>
@@ -205,15 +221,15 @@ export default function Finance({ onError, onNotify }) {
           <p className="fin-period">Period: <b>{data.date_from}</b> to <b>{data.date_to}</b> ({data.period_days} days)
             {' '}· compared with <b>{prev.from}</b> to <b>{prev.to}</b></p>
           <div className="kpis">
-            <Kpi label="Collected" value={data.collected} tone="ok" color="#0B9F6E" spark={s.map((b) => b.collected)}
-              delta={<Delta pct={data.deltas.collected_pct} title={`Previous period: ${nf.format(prev.collected)} from ${prev.paid_count} payment(s)`} />}
+            <Kpi label="Collected" value={data.collected} prefix="¥" tone="ok" color="#0B9F6E" spark={s.map((b) => b.collected)}
+              delta={<Delta pct={data.deltas.collected_pct} title={`Previous period: ${money(prev.collected)} from ${prev.paid_count} payment(s)`} />}
               hint={`${data.paid_count} payment${data.paid_count === 1 ? '' : 's'} in the period`} />
-            <Kpi label="Still unpaid" value={data.unpaid} tone="warn" color="#E0A21A" spark={s.map((b) => b.unpaid)}
+            <Kpi label="Still unpaid" value={data.unpaid} prefix="¥" tone="warn" color="#E0A21A" spark={s.map((b) => b.unpaid)}
               hint={`${data.unpaid_count} validated invoice${data.unpaid_count === 1 ? '' : 's'}, all periods`} />
-            <Kpi label="Waiting for validation" value={data.to_validate} tone="info" color="#18A0D8" spark={s.map((b) => b.review)}
+            <Kpi label="Waiting for validation" value={data.to_validate} prefix="¥" tone="info" color="#18A0D8" spark={s.map((b) => b.review)}
               hint={`${data.to_validate_count} proposed, not validated yet`} />
             <Kpi label="Collection rate" value={data.collection_rate} suffix="%" tone="brand" color="#3340F5" spark={rate}
-              hint={data.average_invoice != null ? `Average invoice ${nf.format(data.average_invoice)}` : 'No invoice yet'} />
+              hint={data.average_invoice != null ? `Average invoice ${money(data.average_invoice)}` : 'No invoice yet'} />
           </div>
 
           <section className="panel pad">
@@ -222,12 +238,12 @@ export default function Finance({ onError, onNotify }) {
               <div className="key"><span><i className="dot c" />Collected</span><span><i className="dot u" />Unpaid</span><span><i className="dot t" />Running total (right scale)</span></div>
             </div>
             <BarChart series={s} animKey={animKey} onZoom={zoom} />
-            <p className="hint" style={{ marginBottom: 0 }}>Click a bar to zoom in. Collected counts on the day of payment, unpaid on the day the invoice was validated. Amounts are in demo currency units.</p>
+            <p className="hint" style={{ marginBottom: 0 }}>Click a bar to zoom in. Collected counts on the day of payment, unpaid on the day the invoice was validated. Amounts are in yuan (¥), the demo currency.</p>
           </section>
 
           <div className="two">
             <section className="panel pad"><h3>By category</h3>
-              <DonutChart unit="invoiced" clearLabel="Show all categories" selected={categoryId}
+              <DonutChart unit="invoiced" format={money} clearLabel="Show all categories" selected={categoryId}
                 items={data.by_category.map((r) => ({ id: r.category_id, name: r.category, v: r.collected + r.unpaid + r.review }))}
                 onPick={(id) => setCategoryId(String(id))} onClear={() => setCategoryId('')} /></section>
             <section className="panel pad"><h3>Payment methods</h3><Methods rows={data.by_method} /></section>
@@ -235,7 +251,7 @@ export default function Finance({ onError, onNotify }) {
 
           <section className="panel pad">
             <div className="fin-head"><h3>Unpaid invoices to chase</h3>
-              {data.to_chase_total > 0 && <span className="muted">{data.to_chase_total} waiting · {nf.format(data.unpaid)} in total</span>}</div>
+              {data.to_chase_total > 0 && <span className="muted">{data.to_chase_total} waiting · {money(data.unpaid)} in total</span>}</div>
             <Chase rows={data.to_chase} total={data.to_chase_total} onRemind={remind} busy={reminding} />
           </section>
 
@@ -248,7 +264,7 @@ export default function Finance({ onError, onNotify }) {
                   <tbody>
                     {data.recent.map((r) => (
                       <tr key={r.receipt}><td><span className="ref">{r.receipt}</span><span className="ttl">{r.reference}</span></td><td>{r.student}</td><td className="muted">{r.category}</td>
-                        <td>{METHOD[r.method] || r.method}</td><td className="muted">{fmtWhen(r.paid_at)}</td><td style={{ textAlign: 'right' }}><b>{nf.format(r.amount)}</b></td></tr>
+                        <td>{METHOD[r.method] || r.method}</td><td className="muted">{fmtWhen(r.paid_at)}</td><td style={{ textAlign: 'right' }}><b>{money(r.amount)}</b></td></tr>
                     ))}
                   </tbody>
                 </table>

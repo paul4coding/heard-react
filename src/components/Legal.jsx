@@ -26,6 +26,10 @@ const PRIVACY = [
     'Anyone who knows the reference of a complaint can see its progress (status, category and dates) on the home page, without signing in. Nothing else is shown: no title, description, name or message.',
     'Your data is not sold and is not shared with advertisers.',
   ]],
+  ['Automatic check of photos', [
+    'When you attach a photo to a complaint, an automatic check can look at it to tell whether it shows violence, blood, a dead or injured person, sexual or other disturbing content. Only the picture is analysed, shrunk and without its metadata. Your name, number, email address and the text of your complaint are not sent with it.',
+    'If the check flags a photo, the complaint is marked and staff see the photo blurred, with a short, cautious description of what it may show. They must confirm before opening it, and each confirmation is recorded. You always see your own photo. A staff member can clear a wrong flag. The check can be wrong, and it is only an aid: it decides nothing about your complaint.',
+  ]],
   ['Emails and links', [
     'The emails of Heard contain a link that opens the platform. The link is signed, expires, and is meant for the account that received it; you still have to sign in, and nothing is paid by opening it. Heard never asks for your password or a card number by email.',
   ]],
